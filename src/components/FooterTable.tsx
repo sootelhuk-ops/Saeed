@@ -18,13 +18,15 @@ export const FooterTable: React.FC<FooterTableProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeRoleRef = useRef<keyof WorkOrderData['approvals'] | null>(null);
 
+  // Ordered from Right to Left:
+  // 1. مندوب المقاول -> 2. موظف الكهرباء -> 3. مستلم المقايسة -> 4. مدخل البيانات -> 5. مراجعة البنود -> 6. الاعتماد
   const roles = [
-    { key: 'approval' as const, label: 'الاعتماد' },
-    { key: 'itemsReviewer' as const, label: 'مراجعة البنود' },
-    { key: 'dataEntry' as const, label: 'مدخل لبيانات' },
-    { key: 'boqReceiver' as const, label: 'مستلم المقايسة' },
-    { key: 'secEmployee' as const, label: 'موظف الكهرباء' },
     { key: 'contractorRep' as const, label: 'مندوب المقاول' },
+    { key: 'secEmployee' as const, label: 'موظف الكهرباء' },
+    { key: 'boqReceiver' as const, label: 'مستلم المقايسة' },
+    { key: 'dataEntry' as const, label: 'مدخل البيانات' },
+    { key: 'itemsReviewer' as const, label: 'مراجعة البنود' },
+    { key: 'approval' as const, label: 'الاعتماد' },
   ];
 
   const handleFieldChange = (
@@ -81,7 +83,7 @@ export const FooterTable: React.FC<FooterTableProps> = ({
     'w-full h-full text-center bg-transparent border-0 focus:outline-none focus:bg-orange-100/60 hover:bg-orange-50/40 rounded text-inherit font-inherit py-0.5 px-0.5 transition-colors';
 
   return (
-    <div className="w-full flex justify-end select-none">
+    <div className="w-full select-none">
       <input
         ref={fileInputRef}
         type="file"
@@ -89,10 +91,17 @@ export const FooterTable: React.FC<FooterTableProps> = ({
         onChange={handleSignatureUpload}
         className="hidden"
       />
-      <div className={`w-[85%] border-t border-r ${borderOrange} bg-white text-black font-['Cairo',sans-serif] text-[11px]`}>
+      {/* Table spans full width of the survey sheet, aligned from Right to Left */}
+      <div className={`w-full border-t ${borderOrange} bg-white text-black font-['Cairo',sans-serif] text-[11px]`}>
         <table className="w-full border-collapse text-center">
           <thead>
             <tr className={`h-6 border-b ${borderOrange} font-bold text-gray-800`}>
+              {/* 1. Row title column on the RIGHT side in RTL */}
+              <th className={`w-[13%] font-bold text-gray-800 border-l ${borderOrange} bg-slate-50/50`}>
+                البيان
+              </th>
+
+              {/* 2. Approval roles from Right to Left */}
               {roles.map((role) => (
                 <th
                   key={role.key}
@@ -101,19 +110,23 @@ export const FooterTable: React.FC<FooterTableProps> = ({
                   {role.label}
                 </th>
               ))}
-              {/* Row title label column on the right */}
-              <th className={`w-[13%] font-bold text-gray-800 border-l ${borderOrange}`}></th>
             </tr>
           </thead>
           <tbody>
-            {/* الاسم (Inline Editable) */}
+            {/* صف الاسم: يبدأ من اليمين بـ "الاسم" ثم أسماء أصحاب الاعتمادات من اليمين لليسار */}
             <tr className={`h-6 border-b ${borderOrange}`}>
+              {/* عنوان الصف على اليمين */}
+              <td className={`font-bold text-gray-800 border-l ${borderOrange} bg-slate-50/50 w-[13%]`}>
+                الاسم
+              </td>
+
+              {/* خلايا الأسماء من اليمين إلى اليسار */}
               {roles.map((role) => {
                 const data = workOrder.approvals[role.key];
                 return (
                   <td
                     key={role.key}
-                    className={`border-l ${borderOrange} text-[11px] p-0 font-medium text-gray-800`}
+                    className={`border-l ${borderOrange} text-[11px] p-0 font-medium text-gray-800 w-[14.5%]`}
                   >
                     <input
                       type="text"
@@ -126,19 +139,22 @@ export const FooterTable: React.FC<FooterTableProps> = ({
                   </td>
                 );
               })}
-              <td className={`font-bold text-gray-800 border-l ${borderOrange} bg-white`}>
-                الاسم
-              </td>
             </tr>
 
-            {/* التاريخ (Inline Editable) */}
+            {/* صف التاريخ: يبدأ من اليمين بـ "التاريخ" ثم تواريخ الاعتمادات من اليمين لليسار */}
             <tr className={`h-6 border-b ${borderOrange}`}>
+              {/* عنوان الصف على اليمين */}
+              <td className={`font-bold text-gray-800 border-l ${borderOrange} bg-slate-50/50 w-[13%]`}>
+                التاريخ
+              </td>
+
+              {/* خلايا التواريخ من اليمين إلى اليسار */}
               {roles.map((role) => {
                 const data = workOrder.approvals[role.key];
                 return (
                   <td
                     key={role.key}
-                    className={`border-l ${borderOrange} text-[10px] font-mono p-0 font-medium text-gray-800`}
+                    className={`border-l ${borderOrange} text-[10px] font-mono p-0 font-medium text-gray-800 w-[14.5%]`}
                   >
                     <input
                       type="text"
@@ -151,20 +167,23 @@ export const FooterTable: React.FC<FooterTableProps> = ({
                   </td>
                 );
               })}
-              <td className={`font-bold text-gray-800 border-l ${borderOrange} bg-white`}>
-                التاريخ
-              </td>
             </tr>
 
-            {/* التوقيع */}
+            {/* صف التوقيع: يبدأ من اليمين بـ "التوقيع" ثم أماكن التواقيع من اليمين لليسار */}
             <tr className="h-9">
+              {/* عنوان الصف على اليمين */}
+              <td className={`font-bold text-gray-800 border-l ${borderOrange} bg-slate-50/50 align-middle w-[13%]`}>
+                التوقيـــــع
+              </td>
+
+              {/* خلايا التواقيع من اليمين إلى اليسار */}
               {roles.map((role) => {
                 const data = workOrder.approvals[role.key];
                 return (
                   <td
                     key={role.key}
                     onClick={() => interactive && handleSignatureClick(role.key)}
-                    className={`border-l ${borderOrange} text-[10px] px-1 align-middle relative overflow-hidden ${
+                    className={`border-l ${borderOrange} text-[10px] px-1 align-middle relative overflow-hidden w-[14.5%] ${
                       interactive ? 'cursor-pointer hover:bg-orange-50/40' : ''
                     }`}
                     title={interactive ? 'انقر لإدراج التوقيع أو رفعه مباشرة' : undefined}
@@ -185,9 +204,6 @@ export const FooterTable: React.FC<FooterTableProps> = ({
                   </td>
                 );
               })}
-              <td className={`font-bold text-gray-800 border-l ${borderOrange} bg-white align-middle`}>
-                التوقيـــــع
-              </td>
             </tr>
           </tbody>
         </table>

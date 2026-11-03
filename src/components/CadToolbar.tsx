@@ -67,6 +67,7 @@ interface CadToolbarProps {
   onLoadTemplate2?: () => void;
   onAutoCalculateLengths?: () => void;
   onOpenReferenceModal?: () => void;
+  onOpenDriveModal?: () => void;
 }
 
 export const CadToolbar: React.FC<CadToolbarProps> = ({
@@ -100,6 +101,7 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
   onLoadTemplate2,
   onAutoCalculateLengths,
   onOpenReferenceModal,
+  onOpenDriveModal,
 }) => {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -779,7 +781,30 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
             </button>
 
             {openMenu === 'export_menu' && (
-              <div className="absolute top-full right-0 mt-1 w-56 bg-slate-800 border border-slate-700 rounded-xl shadow-2xl py-1.5 z-[9999] animate-in fade-in duration-150 ring-1 ring-black/40">
+              <div className="absolute top-full right-0 mt-1 w-64 bg-slate-800 border border-slate-700 rounded-xl shadow-2xl py-1.5 z-[9999] animate-in fade-in duration-150 ring-1 ring-black/40">
+                {onOpenDriveModal && (
+                  <button
+                    onClick={() => {
+                      setOpenMenu(null);
+                      onOpenDriveModal();
+                    }}
+                    className="w-full text-right px-3.5 py-2.5 flex items-center gap-2.5 hover:bg-slate-700/90 text-emerald-300 font-bold bg-emerald-950/30 border-b border-slate-700/70"
+                  >
+                    <div className="w-5 h-5 flex items-center justify-center bg-white rounded-md p-0.5 shrink-0 shadow-xs">
+                      <svg viewBox="0 0 87.3 78" className="w-full h-full">
+                        <path d="M6.6 66.85l3.85 6.65c.8 1.4 1.9 2.5 3.2 3.3L30 50.8 16.3 27.2 6.6 44c-1.3 2.2-2 4.8-2 7.4.1 2.7.8 5.2 2 7.45z" fill="#0066da"/>
+                        <path d="M43.65 25l16.3-28.2c-1.3-.8-2.7-1.3-4.2-1.6-1.5-.3-3-.3-4.5 0H16.3c-1.5.3-3 .8-4.2 1.6L27.4 25h16.25z" fill="#00ac47"/>
+                        <path d="M73.55 76.8c1.3-.8 2.4-1.9 3.2-3.3l1.8-3.1c1.2-2.1 1.9-4.5 2-7 .1-2.5-.5-5-1.7-7.2L64.2 31.8 50.5 55.4l16.35 28.2c2.4-.4 4.8-1.5 6.7-2.8z" fill="#ea4335"/>
+                        <path d="M43.65 25L30 50.8h34.2L77.9 25H43.65z" fill="#ffba00"/>
+                      </svg>
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-white">حفظ على Google Drive ومشاركة</div>
+                      <div className="text-[10px] text-slate-300 font-normal">حفظ سحابي ومنح صلاحيات فتح الدرايف</div>
+                    </div>
+                  </button>
+                )}
+
                 <button
                   onClick={() => {
                     setOpenMenu(null);
@@ -826,7 +851,7 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
           </div>
         </div>
 
-        {/* Left side of Top Menu Bar: Direct Big PDF Save Button & Active Tool badge */}
+        {/* Left side of Top Menu Bar: Direct Drive Save & PDF Save Buttons */}
         <div className="flex items-center gap-2 shrink-0">
           {/* Active Tool Badge */}
           <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-[11px]">
@@ -843,10 +868,29 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
             )}
           </div>
 
+          {/* Prominent Google Drive Save & Share Button */}
+          {onOpenDriveModal && (
+            <button
+              onClick={onOpenDriveModal}
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold transition-all shadow-md shrink-0 border border-emerald-400/60"
+              title="حفظ الصور والرسومات على Google Drive ومشاركة الصلاحيات"
+            >
+              <div className="w-4 h-4 flex items-center justify-center bg-white rounded-xs p-0.5 shrink-0 shadow-xs">
+                <svg viewBox="0 0 87.3 78" className="w-full h-full">
+                  <path d="M6.6 66.85l3.85 6.65c.8 1.4 1.9 2.5 3.2 3.3L30 50.8 16.3 27.2 6.6 44c-1.3 2.2-2 4.8-2 7.4.1 2.7.8 5.2 2 7.45z" fill="#0066da"/>
+                  <path d="M43.65 25l16.3-28.2c-1.3-.8-2.7-1.3-4.2-1.6-1.5-.3-3-.3-4.5 0H16.3c-1.5.3-3 .8-4.2 1.6L27.4 25h16.25z" fill="#00ac47"/>
+                  <path d="M73.55 76.8c1.3-.8 2.4-1.9 3.2-3.3l1.8-3.1c1.2-2.1 1.9-4.5 2-7 .1-2.5-.5-5-1.7-7.2L64.2 31.8 50.5 55.4l16.35 28.2c2.4-.4 4.8-1.5 6.7-2.8z" fill="#ea4335"/>
+                  <path d="M43.65 25L30 50.8h34.2L77.9 25H43.65z" fill="#ffba00"/>
+                </svg>
+              </div>
+              <span className="text-xs font-extrabold">حفظ ومشاركة على Drive</span>
+            </button>
+          )}
+
           {/* Prominent Direct PDF Download Button */}
           <button
             onClick={onExportPdf}
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 active:scale-95 text-white font-bold transition-all shadow-md shrink-0 border border-red-500"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 active:scale-95 text-white font-bold transition-all shadow-md shrink-0 border border-red-500"
             title="حفظ ملف PDF معتمد مباشرة على جهازك"
           >
             <Download className="w-4 h-4" />
@@ -1182,6 +1226,28 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
               <Maximize2 className="w-2.5 h-2.5" />
             </button>
           </div>
+
+          {/* Quick Drive Button */}
+          {onOpenDriveModal && (
+            <>
+              <span className="w-px h-5 bg-slate-700 mx-1" />
+              <button
+                onClick={onOpenDriveModal}
+                className="flex items-center gap-1 px-2 py-1 rounded bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/60 text-xs font-bold transition-colors shadow-xs"
+                title="حفظ الكروكي في Google Drive ومشاركة الصلاحيات"
+              >
+                <div className="w-3.5 h-3 flex items-center justify-center bg-white rounded-xs p-0.5 shrink-0">
+                  <svg viewBox="0 0 87.3 78" className="w-full h-full">
+                    <path d="M6.6 66.85l3.85 6.65c.8 1.4 1.9 2.5 3.2 3.3L30 50.8 16.3 27.2 6.6 44c-1.3 2.2-2 4.8-2 7.4.1 2.7.8 5.2 2 7.45z" fill="#0066da"/>
+                    <path d="M43.65 25l16.3-28.2c-1.3-.8-2.7-1.3-4.2-1.6-1.5-.3-3-.3-4.5 0H16.3c-1.5.3-3 .8-4.2 1.6L27.4 25h16.25z" fill="#00ac47"/>
+                    <path d="M73.55 76.8c1.3-.8 2.4-1.9 3.2-3.3l1.8-3.1c1.2-2.1 1.9-4.5 2-7 .1-2.5-.5-5-1.7-7.2L64.2 31.8 50.5 55.4l16.35 28.2c2.4-.4 4.8-1.5 6.7-2.8z" fill="#ea4335"/>
+                    <path d="M43.65 25L30 50.8h34.2L77.9 25H43.65z" fill="#ffba00"/>
+                  </svg>
+                </div>
+                <span>Drive</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

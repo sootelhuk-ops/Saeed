@@ -17,6 +17,7 @@ import { CadToolbar } from './components/CadToolbar';
 import { WorkOrderModal } from './components/WorkOrderModal';
 import { CustomToolModal } from './components/CustomToolModal';
 import { SignatureModal } from './components/SignatureModal';
+import { DriveModal } from './components/DriveModal';
 import { exportToPdf, exportToPng } from './utils/exportPdf';
 import {
   getLineLengthInfo,
@@ -78,6 +79,7 @@ export default function App() {
   >(undefined);
   const [showReferenceModal, setShowReferenceModal] = useState(false);
   const [referenceTab, setReferenceTab] = useState<'5555' | '5554'>('5555');
+  const [isDriveModalOpen, setIsDriveModalOpen] = useState(false);
 
   // File input ref for inserting images onto canvas
   const imageUploadRef = useRef<HTMLInputElement | null>(null);
@@ -405,6 +407,7 @@ export default function App() {
         onLoadTemplate2={() => handleLoadTemplate(TEMPLATE_2_IMG_5554)}
         onAutoCalculateLengths={handleAutoCalculateLengths}
         onOpenReferenceModal={() => setShowReferenceModal(true)}
+        onOpenDriveModal={() => setIsDriveModalOpen(true)}
       />
 
       {/* Hidden File Input for Canvas Image Insert */}
@@ -890,7 +893,15 @@ export default function App() {
         initialRole={signatureTargetRole}
       />
 
-      {/* 4. Reference Image Comparison Modal */}
+      {/* 4. Google Drive Save & Collaboration Permissions Modal */}
+      <DriveModal
+        isOpen={isDriveModalOpen}
+        onClose={() => setIsDriveModalOpen(false)}
+        workOrder={workOrder}
+        canvasContainerId="printable-survey-sheet"
+      />
+
+      {/* 5. Reference Image Comparison Modal */}
       {showReferenceModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 font-['Cairo',sans-serif]">
           <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden">

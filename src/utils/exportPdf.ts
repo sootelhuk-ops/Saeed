@@ -143,3 +143,74 @@ export const exportToPng = async (
     }
   }
 };
+
+/**
+ * Capture the engineering sheet directly as a binary Blob (PNG image or PDF)
+ * suitable for uploading to Google Drive without downloading to disk first.
+ */
+export const captureSheetAsBlob = async (
+  elementId: string,
+  format: 'png' | 'pdf' = 'png'
+): Promise<Blob> => {
+  const element = document.getElementById(elementId);
+  if (!element) {
+    throw new Error(`تعذر العثور على العنصر ${elementId}`);
+  }
+
+  const parentWithTransform = element.parentElement;
+  let originalTransform = '';
+  let originalTransition = '';
+
+  try {
+    if (parentWithTransform) {
+      originalTransform = parentWithTransform.style.transform;
+      originalTransition = parentWithTransform.style.transition;
+      parentWithTransform.style.transition = 'none';
+      parentWithTransform.style.transform = 'none';
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const canvas = await html2canvas(element, {
+      scale: 2,
+      useCORS: true,
+      allowTaint: true,
+      backgroundColor: '#ffffff',
+      windowWidth: element.scrollWidth,
+      windowHeight: element.scrollHeight,
+    });
+
+    if (format === 'png') {
+      return await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('فشل إنشاء ملف الصورة PNG'));
+        }, 'image/png');
+      });
+    } else {
+      // PDF format
+      const imgData = canvas.toDataURL('image/jpeg', 0.98);
+      const pdf = new jsPDF({
+        orientation: 'portrait',
+        unit: 'mm',
+        format: 'a4',
+        compress: true,
+      });
+
+      const pdfWidth = pdf.internal.pageSize.getWidth();
+      const pdfHeight = pdf.internal.pageSize.getHeight();
+      const margin = 4;
+      const printWidth = pdfWidth - margin * 2;
+      const printHeight = pdfHeight - margin * 2;
+
+      pdf.addImage(imgData, 'JPEG', margin, margin, printWidth, printHeight);
+      return pdf.output('blob');
+    }
+  } finally {
+    if (parentWithTransform) {
+      parentWithTransform.style.transform = originalTransform;
+      parentWithTransform.style.transition = originalTransition;
+    }
+  }
+};
+
