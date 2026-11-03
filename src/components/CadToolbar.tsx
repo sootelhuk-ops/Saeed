@@ -148,7 +148,9 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
       case 'sp':
         return 'نقطة خدمة SP';
       case 'substation':
-        return 'محطة تحويل C';
+        return 'محطة تحويل C (مثلثية)';
+      case 'substation_cross':
+        return 'محطة كابينة (بخطين عكسيين ⤫)';
       case 'joint':
         return 'لحام / مفصل';
       case 'north':
@@ -161,18 +163,43 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
   };
 
   return (
-    <div
+    <header
       ref={toolbarRef}
-      className="relative w-full bg-slate-900 text-slate-100 border-b border-slate-800 shadow-md flex items-center justify-between px-3 py-1.5 text-xs select-none gap-2 z-40 font-['Cairo',sans-serif]"
+      className="sticky top-0 z-50 w-full flex-shrink-0 bg-slate-900 text-slate-100 border-b border-slate-800 shadow-md flex items-center justify-between px-3 h-11 text-xs select-none gap-2 font-['Cairo',sans-serif] flex-nowrap overflow-x-auto"
+      style={{ scrollbarWidth: 'none' }}
     >
-      {/* Right side: Categorized Dropdown Menus */}
-      <div className="flex items-center gap-1 flex-wrap">
+      {/* Right side: Excel-like Single Row Categorized Menus */}
+      <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
         {/* Brand / Logo Mini */}
-        <div className="flex items-center gap-2 pl-2 border-l border-slate-700 ml-1">
-          <div className="w-7 h-7 rounded-lg bg-orange-500 flex items-center justify-center font-black text-white text-sm shadow-xs">
-            ك
+        <div className="flex items-center gap-2 pl-2 border-l border-slate-700 ml-1 shrink-0">
+          <div className="w-6 h-6 rounded bg-[#107c41] flex items-center justify-center font-black text-white text-xs shadow-xs font-mono">
+            X
           </div>
-          <span className="font-bold text-slate-200 hidden sm:inline">كروكي</span>
+          <span className="font-bold text-slate-200 hidden lg:inline text-xs">كروكي CAD</span>
+        </div>
+
+        {/* Quick Undo / Redo in Excel style */}
+        <div className="flex items-center gap-0.5 pl-1.5 border-l border-slate-700 shrink-0">
+          <button
+            onClick={onUndo}
+            disabled={!canUndo}
+            className={`p-1.5 rounded hover:bg-slate-800 transition-colors ${
+              canUndo ? 'text-slate-300 hover:text-white' : 'text-slate-600 cursor-not-allowed'
+            }`}
+            title="تراجع (Ctrl+Z)"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={onRedo}
+            disabled={!canRedo}
+            className={`p-1.5 rounded hover:bg-slate-800 transition-colors ${
+              canRedo ? 'text-slate-300 hover:text-white' : 'text-slate-600 cursor-not-allowed'
+            }`}
+            title="إعادة (Ctrl+Y)"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         {/* 1. قائمة أمر العمل والبيانات */}
@@ -479,11 +506,34 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
                     />
                   </div>
                   <div>
-                    <div className="font-bold text-xs">محطة تحويل / كابينة C</div>
+                    <div className="font-bold text-xs">محطة تحويل / كابينة C (مثلثية)</div>
                     <div className="text-[10px] text-slate-400">مثل رمز محطة C973018/5</div>
                   </div>
                 </div>
                 {activeTool === 'substation' && <Check className="w-3.5 h-3.5 text-indigo-400" />}
+              </button>
+
+              {/* المحطة الجديدة: كابينة بخطين عكسيين متقاطعين من الداخل */}
+              <button
+                onClick={() => handleSelectTool('substation_cross')}
+                className={`w-full text-right px-3 py-2 flex items-center justify-between hover:bg-slate-700 ${
+                  activeTool === 'substation_cross' ? 'bg-amber-600/30 text-amber-300 font-bold' : 'text-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-5 h-3.5 border border-black relative bg-yellow-200 shadow-xs flex items-center justify-center">
+                    <svg viewBox="0 0 20 14" className="w-full h-full">
+                      <rect width="20" height="14" fill="#fef08a" stroke="#000" strokeWidth="1.2" />
+                      <line x1="0" y1="0" x2="20" y2="14" stroke="#000" strokeWidth="1.2" />
+                      <line x1="20" y1="0" x2="0" y2="14" stroke="#000" strokeWidth="1.2" />
+                    </svg>
+                  </div>
+                  <div>
+                    <div className="font-bold text-xs text-amber-300">محطة كابينة (بخطين عكسيين ⤫)</div>
+                    <div className="text-[10px] text-slate-400">كابينة محطة مع خطين قطريين متقاطعين بالداخل</div>
+                  </div>
+                </div>
+                {activeTool === 'substation_cross' && <Check className="w-3.5 h-3.5 text-amber-400" />}
               </button>
 
               <button
@@ -718,15 +768,27 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
           )}
         </div>
 
-        {/* 7. قائمة التصدير والطباعة */}
-        <div className="relative">
+        {/* Direct PDF Save Button & Export Options */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            onClick={onExportPdf}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 active:scale-95 text-white font-bold transition-all shadow-sm shrink-0"
+            title="حفظ ملف PDF معتمد مباشرة على جهازك"
+          >
+            <Download className="w-4 h-4" />
+            <span className="font-bold">حفظ PDF على الجهاز</span>
+          </button>
+
           <button
             onClick={() => toggleMenu('export')}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white font-bold transition-all shadow-sm"
+            className={`p-1.5 rounded-lg border transition-all ${
+              openMenu === 'export'
+                ? 'bg-slate-700 text-white border-slate-600'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+            }`}
+            title="خيارات تصدير أخرى (PNG، طباعة)"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>تصدير وطباعة</span>
-            <ChevronDown className="w-3 h-3 text-red-200" />
+            <ChevronDown className="w-3.5 h-3.5" />
           </button>
 
           {openMenu === 'export' && (
@@ -736,12 +798,12 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
                   setOpenMenu(null);
                   onExportPdf();
                 }}
-                className="w-full text-right px-3 py-2 flex items-center gap-2 hover:bg-slate-700 text-white font-bold"
+                className="w-full text-right px-3 py-2 flex items-center gap-2 hover:bg-slate-700 text-red-400 font-bold border-b border-slate-700/60"
               >
-                <Download className="w-4 h-4 text-red-400" />
+                <Download className="w-4 h-4" />
                 <div>
-                  <div className="text-xs">تصدير PDF معتمد</div>
-                  <div className="text-[10px] text-slate-400">مقاس A4 عالي الدقة 300DPI</div>
+                  <div className="text-xs">تنزيل ملف PDF الآن</div>
+                  <div className="text-[10px] text-slate-400">حفظ ملف A4 على الجهاز</div>
                 </div>
               </button>
 
@@ -855,6 +917,6 @@ export const CadToolbar: React.FC<CadToolbarProps> = ({
           </button>
         )}
       </div>
-    </div>
+    </header>
   );
 };

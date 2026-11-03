@@ -84,6 +84,7 @@ export type ElementType =
 export type SymbolKind = 
   | 'sp' // Service Point (دائرة خضراء مضيئة)
   | 'substation' // كابينة / محطة C (مربع بنصفين مثلثين أصفر وأزرق)
+  | 'substation_cross' // محطة كابينة بخطين عكسيين متقاطعين من الداخل
   | 'box' // صندوق توزيع
   | 'joint' // مفصل / لحام
   | 'north_arrow' // اتجاه الشمال
@@ -132,7 +133,7 @@ export interface CustomTool {
   color: string;
   defaultLabel: string;
   defaultText?: string;
-  shapeType: 'sp' | 'substation' | 'box' | 'circle' | 'rect' | 'custom_icon';
+  shapeType: 'sp' | 'substation' | 'substation_cross' | 'box' | 'circle' | 'rect' | 'custom_icon';
   pinned: boolean;
 }
 
@@ -148,6 +149,7 @@ export type CadTool =
   | 'text' 
   | 'sp' 
   | 'substation' 
+  | 'substation_cross' 
   | 'box' 
   | 'joint' 
   | 'north' 

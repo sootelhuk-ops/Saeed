@@ -232,6 +232,9 @@ export default function App() {
     }));
   };
 
+  // State for export feedback toast
+  const [exportStatus, setExportStatus] = useState<string | null>(null);
+
   // Insert image onto canvas
   const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -305,8 +308,42 @@ export default function App() {
     if (field === 'signature') {
       setSignatureTargetRole(roleKey);
       setIsSignatureModalOpen(true);
-    } else {
-      setIsWorkOrderModalOpen(true);
+    }
+    // Inline text editing handles name and date directly in table cells
+  };
+
+  const handleExportPdf = async () => {
+    setExportStatus('جاري تجهيز وحفظ ملف PDF على جهازك...');
+    try {
+      const fileName = `كروكي-بلاغ-${workOrder.orderNumber || 'مساحي'}.pdf`;
+      const success = await exportToPdf('printable-survey-sheet', fileName);
+      if (success) {
+        setExportStatus(`تم تنزيل وحفظ ملف (${fileName}) على جهازك بنجاح!`);
+        setTimeout(() => setExportStatus(null), 4500);
+      } else {
+        setExportStatus('تم استدعاء مربع الحفظ والطباعة.');
+        setTimeout(() => setExportStatus(null), 3000);
+      }
+    } catch (err) {
+      console.error(err);
+      setExportStatus('تعذر التصدير تلقائياً. تم فتح نافذة الطباعة كبديل.');
+      setTimeout(() => setExportStatus(null), 4000);
+    }
+  };
+
+  const handleExportPng = async () => {
+    setExportStatus('جاري حفظ صورة PNG عالية الدقة...');
+    try {
+      const fileName = `كروكي-بلاغ-${workOrder.orderNumber || 'مساحي'}.png`;
+      const success = await exportToPng('printable-survey-sheet', fileName);
+      if (success) {
+        setExportStatus(`تم تنزيل وحفظ صورة (${fileName}) بنجاح!`);
+        setTimeout(() => setExportStatus(null), 4000);
+      } else {
+        setExportStatus(null);
+      }
+    } catch {
+      setExportStatus(null);
     }
   };
 
@@ -314,6 +351,20 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-screen w-screen bg-slate-100 overflow-hidden font-['Cairo',sans-serif] text-slate-800">
+      {/* Toast Notification for Exporting and Operations */}
+      {exportStatus && (
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[100] bg-slate-900 text-white px-5 py-2.5 rounded-full shadow-2xl border border-orange-500/50 flex items-center gap-2.5 text-xs font-bold animate-in fade-in slide-in-from-top-2 duration-200">
+          <span className="w-2.5 h-2.5 rounded-full bg-orange-500 animate-ping shrink-0" />
+          <span>{exportStatus}</span>
+          <button
+            onClick={() => setExportStatus(null)}
+            className="text-slate-400 hover:text-white mr-2"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Single Compact Unified Top Bar with Categorized Dropdown Menus */}
       <CadToolbar
         activeTool={activeTool}
@@ -347,18 +398,8 @@ export default function App() {
         }}
         onOpenImageUpload={() => imageUploadRef.current?.click()}
         onOpenWorkOrderModal={() => setIsWorkOrderModalOpen(true)}
-        onExportPdf={() =>
-          exportToPdf(
-            'printable-survey-sheet',
-            `كروكي-بلاغ-${workOrder.orderNumber || 'مساحي'}.pdf`
-          )
-        }
-        onExportPng={() =>
-          exportToPng(
-            'printable-survey-sheet',
-            `كروكي-بلاغ-${workOrder.orderNumber || 'مساحي'}.png`
-          )
-        }
+        onExportPdf={handleExportPdf}
+        onExportPng={handleExportPng}
         onPrint={() => window.print()}
         onLoadTemplate1={() => handleLoadTemplate(TEMPLATE_1_IMG_5555)}
         onLoadTemplate2={() => handleLoadTemplate(TEMPLATE_2_IMG_5554)}
@@ -400,7 +441,7 @@ export default function App() {
               <div className="w-full flex-shrink-0">
                 <HeaderTable
                   workOrder={workOrder}
-                  onEditClick={() => setIsWorkOrderModalOpen(true)}
+                  setWorkOrder={setWorkOrder}
                   interactive={true}
                 />
               </div>
@@ -429,6 +470,7 @@ export default function App() {
               <div className="w-full flex-shrink-0">
                 <FooterTable
                   workOrder={workOrder}
+                  setWorkOrder={setWorkOrder}
                   onEditCell={handleOpenRoleSignature}
                   interactive={true}
                 />

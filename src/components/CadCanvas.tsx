@@ -45,9 +45,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [drawingStart, setDrawingStart] = useState<Point | null>(null);
   const [currentMouse, setCurrentMouse] = useState<Point | null>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [dragOffset, setDragOffset] = useState<Point>({ x: 0, y: 0 });
+
+  // Rock-solid dragging refs (prevent accumulation drift)
+  const dragStartMouseRef = useRef<Point>({ x: 0, y: 0 });
+  const dragInitialElementRef = useRef<CanvasElement | null>(null);
+  const dragConnectedSymbolsRef = useRef<
+    { id: string; initialX: number; initialY: number }[]
+  >([]);
+
+  // Direct on-canvas inline length input state
+  const [editingLineId, setEditingLineId] = useState<string | null>(null);
+  const [editingLineText, setEditingLineText] = useState<string>('');
   const [editingLabelId, setEditingLabelId] = useState<string | null>(null);
-  const [tempLabelText, setTempLabelText] = useState('');
+  const [tempLabelText, setTempLabelText] = useState<string>('');
 
   // Grip stretching states (AutoCAD vertex grips)
   const [activeGrip, setActiveGrip] = useState<'start' | 'end' | null>(null);
@@ -57,28 +67,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [initialSymbolPositions, setInitialSymbolPositions] = useState<
     { id: string; x: number; y: number }[]
   >([]);
-  const [anchorMode, setAnchorMode] = useState<'start' | 'end' | 'center'>('start');
-  const [quickLengthInput, setQuickLengthInput] = useState<string>('');
 
-  // Selected line helper
-  const selectedLine = elements.find(
-    (el) =>
-      el.id === selectedElementId &&
-      (el.type === 'line' || el.type === 'dimension')
-  );
-
-  const selectedLineInfo = selectedLine ? getLineLengthInfo(selectedLine) : null;
-
-  const handleQuickLengthen = (deltaMeters: number) => {
-    if (!selectedLine) return;
-    const info = getLineLengthInfo(selectedLine);
-    if (!info) return;
-    const newMeters = Math.max(
-      0.5,
-      Math.round((info.lengthMeters + deltaMeters) * 10) / 10
-    );
-    const updated = resizeLineElement(elements, selectedLine.id, newMeters, {
-      anchor: anchorMode,
+  // Direct line length change on the drawing
+  const handleDirectLineLengthChange = (
+    lineId: string,
+    targetMeters: number,
+    soilType?: SoilType
+  ) => {
+    const updated = resizeLineElement(elements, lineId, targetMeters, {
+      anchor: 'start',
       updateLabel: true,
       moveConnectedSymbols: true,
     });
@@ -87,19 +84,43 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     onAutoCalculateLengths?.();
   };
 
-  const handleApplyCustomLength = () => {
-    if (!selectedLine) return;
-    const val = parseFloat(quickLengthInput);
-    if (isNaN(val) || val <= 0) return;
-    const updated = resizeLineElement(elements, selectedLine.id, val, {
-      anchor: anchorMode,
-      updateLabel: true,
-      moveConnectedSymbols: true,
-    });
-    setElements(updated);
-    onElementsChange?.(updated);
-    onAutoCalculateLengths?.();
-    setQuickLengthInput('');
+  const handleCommitLineLength = (
+    lineId: string,
+    rawText: string,
+    soilType?: SoilType
+  ) => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return;
+
+    const matchNumber = trimmed.match(/(\d+(\.\d+)?)/);
+    const parsedMeters = matchNumber ? parseFloat(matchNumber[1]) : null;
+
+    let detectedSoil: SoilType | undefined = soilType;
+    const upper = trimmed.toUpperCase();
+    if (upper.includes('AS')) detectedSoil = 'AS';
+    else if (upper.includes('NG')) detectedSoil = 'NG';
+    else if (upper.includes('T')) detectedSoil = 'T';
+
+    if (parsedMeters && parsedMeters > 0) {
+      const updated = elements.map((item) => {
+        if (item.id === lineId) {
+          const resized = resizeLineElement([item], lineId, parsedMeters, {
+            anchor: 'start',
+            updateLabel: false,
+            moveConnectedSymbols: true,
+          })[0];
+          return {
+            ...resized,
+            soilType: detectedSoil || item.soilType,
+            label: formatLineLabel(parsedMeters, detectedSoil || item.soilType),
+          };
+        }
+        return item;
+      });
+      setElements(updated);
+      onElementsChange?.(updated);
+      onAutoCalculateLengths?.();
+    }
   };
 
   const snapCoord = (val: number, step = 10): number => {
@@ -171,10 +192,29 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const elementId = target.getAttribute('data-element-id');
       if (elementId) {
         setSelectedElementId(elementId);
-        setIsDragging(true);
         const el = elements.find((x) => x.id === elementId);
         if (el) {
-          setDragOffset({ x: coords.x - el.x, y: coords.y - el.y });
+          setIsDragging(true);
+          dragStartMouseRef.current = coords;
+          dragInitialElementRef.current = { ...el };
+
+          // If line or dimension, also record connected symbols at either endpoint
+          if (el.type === 'line' || el.type === 'dimension') {
+            const p1 = { x: el.x, y: el.y };
+            const p2 = { x: el.x2 ?? el.x, y: el.y2 ?? el.y };
+            const connected = elements
+              .filter(
+                (item) =>
+                  item.id !== el.id &&
+                  (item.type === 'symbol' || item.type === 'custom_symbol') &&
+                  (Math.hypot(item.x - p1.x, item.y - p1.y) <= 28 ||
+                    Math.hypot(item.x - p2.x, item.y - p2.y) <= 28)
+              )
+              .map((item) => ({ id: item.id, initialX: item.x, initialY: item.y }));
+            dragConnectedSymbolsRef.current = connected;
+          } else {
+            dragConnectedSymbolsRef.current = [];
+          }
         }
       } else {
         setSelectedElementId(null);
@@ -210,6 +250,28 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         id: `substation-${Date.now()}`,
         type: 'symbol',
         symbolKind: 'substation',
+        x: coords.x,
+        y: coords.y,
+        width: 44,
+        height: 24,
+        strokeColor: '#000000',
+        strokeWidth: 1.5,
+        label: 'C973018/5',
+        labelPosition: 'bottom',
+      };
+      const updated = [...elements, newEl];
+      setElements(updated);
+      onElementsChange?.(updated);
+      setSelectedElementId(newEl.id);
+      setActiveTool('select');
+      return;
+    }
+
+    if (activeTool === 'substation_cross') {
+      const newEl: CanvasElement = {
+        id: `substation-cross-${Date.now()}`,
+        type: 'symbol',
+        symbolKind: 'substation_cross',
         x: coords.x,
         y: coords.y,
         width: 44,
@@ -391,28 +453,44 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     // If dragging an element in select mode
-    if (isDragging && selectedElementId) {
-      const el = elements.find((x) => x.id === selectedElementId);
-      if (el) {
-        const newX = snapCoord(rawCoords.x - dragOffset.x);
-        const newY = snapCoord(rawCoords.y - dragOffset.y);
-        const dx = newX - el.x;
-        const dy = newY - el.y;
+    if (isDragging && selectedElementId && dragInitialElementRef.current) {
+      const initEl = dragInitialElementRef.current;
+      const dx = rawCoords.x - dragStartMouseRef.current.x;
+      const dy = rawCoords.y - dragStartMouseRef.current.y;
 
-        const updated = elements.map((item) => {
-          if (item.id === selectedElementId) {
-            return {
-              ...item,
-              x: newX,
-              y: newY,
-              x2: item.x2 !== undefined ? item.x2 + dx : undefined,
-              y2: item.y2 !== undefined ? item.y2 + dy : undefined,
-            };
-          }
-          return item;
-        });
-        setElements(updated);
-      }
+      const snappedDx = snapCoord(dx);
+      const snappedDy = snapCoord(dy);
+
+      const updated = elements.map((item) => {
+        if (item.id === selectedElementId) {
+          return {
+            ...item,
+            x: snapCoord(initEl.x + snappedDx),
+            y: snapCoord(initEl.y + snappedDy),
+            x2:
+              initEl.x2 !== undefined
+                ? snapCoord(initEl.x2 + snappedDx)
+                : undefined,
+            y2:
+              initEl.y2 !== undefined
+                ? snapCoord(initEl.y2 + snappedDy)
+                : undefined,
+          };
+        }
+        // Also move connected symbols if attached
+        const conn = dragConnectedSymbolsRef.current.find(
+          (c) => c.id === item.id
+        );
+        if (conn) {
+          return {
+            ...item,
+            x: snapCoord(conn.initialX + snappedDx),
+            y: snapCoord(conn.initialY + snappedDy),
+          };
+        }
+        return item;
+      });
+      setElements(updated);
       return;
     }
 
@@ -436,7 +514,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     if (isDragging) {
       setIsDragging(false);
+      dragInitialElementRef.current = null;
+      dragConnectedSymbolsRef.current = [];
       onElementsChange?.(elements);
+      onAutoCalculateLengths?.();
       return;
     }
 
@@ -676,22 +757,26 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               ? { x: midX, y: midY - 9 }
               : { x: midX - 12, y: midY, rotate: -90 };
 
+            const lengthInfo = getLineLengthInfo(el);
+            const displayMeters = lengthInfo ? lengthInfo.lengthMeters : 0;
+
             return (
               <g
                 key={el.id}
                 data-element-id={el.id}
-                onDoubleClick={() => handleDoubleClick(el)}
-                className="group cursor-pointer"
+                className="group cursor-move"
+                style={{ cursor: isDragging && isSelected ? 'grabbing' : 'grab' }}
               >
-                {/* Thick invisible click boundary */}
+                {/* Thick invisible click boundary for effortless line moving */}
                 <line
                   x1={el.x}
                   y1={el.y}
                   x2={el.x2}
                   y2={el.y2}
                   stroke="transparent"
-                  strokeWidth={14}
+                  strokeWidth={20}
                   data-element-id={el.id}
+                  className="cursor-move"
                 />
                 {/* Selection outline */}
                 {isSelected && (
@@ -700,9 +785,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                     y1={el.y}
                     x2={el.x2}
                     y2={el.y2}
-                    stroke="#3b82f6"
-                    strokeWidth={el.strokeWidth + 4}
-                    strokeOpacity={0.4}
+                    stroke="#2563eb"
+                    strokeWidth={el.strokeWidth + 5}
+                    strokeOpacity={0.35}
+                    strokeLinecap="round"
                   />
                 )}
                 {/* Visible Line */}
@@ -714,24 +800,78 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   stroke={el.strokeColor}
                   strokeWidth={el.strokeWidth}
                   data-element-id={el.id}
+                  strokeLinecap="round"
+                  className="cursor-move"
                 />
-                {/* Dimension / Trench Label */}
-                {el.label && (
-                  <text
-                    x={labelOffset.x}
-                    y={labelOffset.y}
-                    transform={
-                      labelOffset.rotate
-                        ? `rotate(${labelOffset.rotate}, ${labelOffset.x}, ${labelOffset.y})`
-                        : undefined
-                    }
-                    textAnchor="middle"
-                    data-element-id={el.id}
-                    className="font-['Cairo',sans-serif] font-bold text-[12px] fill-black select-none pointer-events-none"
-                  >
-                    {el.label}
-                  </text>
-                )}
+
+                {/* Direct On-Canvas Editable Length Badge right on the line */}
+                <foreignObject
+                  x={midX - 52}
+                  y={midY - 14}
+                  width={104}
+                  height={28}
+                  className="overflow-visible pointer-events-auto"
+                  onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-center w-full h-full">
+                    <div
+                      className={`flex items-center gap-1 px-1.5 py-0.5 rounded shadow-sm border transition-all ${
+                        isSelected || editingLineId === el.id
+                          ? 'bg-white border-blue-600 ring-2 ring-blue-500/25'
+                          : 'bg-white/95 hover:bg-white border-slate-300 hover:border-blue-400'
+                      }`}
+                    >
+                      <input
+                        type="text"
+                        value={
+                          editingLineId === el.id
+                            ? editingLineText
+                            : (el.label || `${displayMeters}M`)
+                        }
+                        onFocus={() => {
+                          setSelectedElementId(el.id);
+                          setEditingLineId(el.id);
+                          setEditingLineText(`${displayMeters}`);
+                        }}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditingLineId(el.id);
+                          setEditingLineText(val);
+                          const parsed = parseFloat(val);
+                          if (!isNaN(parsed) && parsed > 0 && parsed <= 500) {
+                            handleDirectLineLengthChange(el.id, parsed, el.soilType);
+                          }
+                        }}
+                        onBlur={() => {
+                          if (editingLineId === el.id) {
+                            handleCommitLineLength(el.id, editingLineText, el.soilType);
+                            setEditingLineId(null);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            handleCommitLineLength(el.id, editingLineText, el.soilType);
+                            setEditingLineId(null);
+                            (e.target as HTMLInputElement).blur();
+                          }
+                        }}
+                        className="w-12 text-center font-bold font-mono text-[11px] text-blue-900 bg-transparent border-0 outline-none p-0 select-text"
+                        placeholder="الطول"
+                        title="اكتب طول الخط بالمتر مباشرة هنا (مثال: 15 أو 10M AS)"
+                      />
+                      <span className="text-[10px] font-bold text-slate-600 font-mono select-none">
+                        م
+                      </span>
+                      {el.soilType && (
+                        <span className="text-[9px] font-black px-1 rounded bg-slate-800 text-white font-mono select-none">
+                          {el.soilType}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </foreignObject>
+
                 {/* Interactive AutoCAD Grips for stretching / lengthening */}
                 {isSelected && (
                   <>
@@ -786,18 +926,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                       <circle
                         cx={midX}
                         cy={midY}
-                        r={10}
+                        r={16}
                         fill="transparent"
                         data-element-id={el.id}
-                      />
-                      <circle
-                        cx={midX}
-                        cy={midY}
-                        r={3.5}
-                        fill="#f59e0b"
-                        stroke="#ffffff"
-                        strokeWidth={1.2}
-                        className="pointer-events-none"
                       />
                     </g>
                   </>
@@ -814,13 +945,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ) {
             const midX = (el.x + el.x2) / 2;
             const midY = (el.y + el.y2) / 2;
+            const lengthInfo = getLineLengthInfo(el);
+            const displayMeters = lengthInfo ? lengthInfo.lengthMeters : 0;
+
             return (
               <g
                 key={el.id}
                 data-element-id={el.id}
-                onDoubleClick={() => handleDoubleClick(el)}
-                className="cursor-pointer"
+                className="cursor-move"
+                style={{ cursor: isDragging && isSelected ? 'grabbing' : 'grab' }}
               >
+                {/* Thick invisible click boundary for moving dimension */}
+                <line
+                  x1={el.x}
+                  y1={el.y}
+                  x2={el.x2}
+                  y2={el.y2}
+                  stroke="transparent"
+                  strokeWidth={20}
+                  data-element-id={el.id}
+                  className="cursor-move"
+                />
                 <line
                   x1={el.x}
                   y1={el.y}
@@ -831,25 +976,72 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   markerStart="url(#arrow-start)"
                   markerEnd="url(#arrow-end)"
                   data-element-id={el.id}
+                  className="cursor-move"
                 />
-                <rect
-                  x={midX - 25}
-                  y={midY - 10}
-                  width="50"
-                  height="16"
-                  fill="#ffffff"
-                  stroke="#dc2626"
-                  strokeWidth={0.5}
-                  rx={2}
-                />
-                <text
-                  x={midX}
-                  y={midY + 2}
-                  textAnchor="middle"
-                  className="font-bold text-[11px] fill-red-600 select-none pointer-events-none font-mono"
+
+                {/* Direct On-Canvas Editable Length Badge right on the dimension line */}
+                <foreignObject
+                  x={midX - 45}
+                  y={midY - 12}
+                  width={90}
+                  height={24}
+                  className="overflow-visible pointer-events-auto"
+                  onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
                 >
-                  {el.label}
-                </text>
+                  <div className="flex items-center justify-center w-full h-full">
+                    <div
+                      className={`flex items-center gap-0.5 px-1 py-0.5 rounded shadow-xs border transition-all ${
+                        isSelected || editingLineId === el.id
+                          ? 'bg-white border-red-600 ring-2 ring-red-500/20'
+                          : 'bg-white/95 hover:bg-white border-red-300'
+                      }`}
+                    >
+                      <input
+                        type="text"
+                        value={
+                          editingLineId === el.id
+                            ? editingLineText
+                            : (el.label || `${displayMeters}M`)
+                        }
+                        onFocus={() => {
+                          setSelectedElementId(el.id);
+                          setEditingLineId(el.id);
+                          setEditingLineText(`${displayMeters}`);
+                        }}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setEditingLineId(el.id);
+                          setEditingLineText(val);
+                          const parsed = parseFloat(val);
+                          if (!isNaN(parsed) && parsed > 0 && parsed <= 500) {
+                            handleDirectLineLengthChange(el.id, parsed);
+                          }
+                        }}
+                        onBlur={() => {
+                          if (editingLineId === el.id) {
+                            handleCommitLineLength(el.id, editingLineText);
+                            setEditingLineId(null);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            handleCommitLineLength(el.id, editingLineText);
+                            setEditingLineId(null);
+                            (e.target as HTMLInputElement).blur();
+                          }
+                        }}
+                        className="w-10 text-center font-bold font-mono text-[11px] text-red-600 bg-transparent border-0 outline-none p-0 select-text"
+                        placeholder="البعد"
+                        title="اكتب البعد بالمتر مباشرة هنا"
+                      />
+                      <span className="text-[10px] font-bold text-red-500 font-mono select-none">
+                        م
+                      </span>
+                    </div>
+                  </div>
+                </foreignObject>
+
                 {/* Interactive Dimension Grips */}
                 {isSelected && (
                   <>
@@ -893,6 +1085,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                         stroke="#ffffff"
                         strokeWidth={1.5}
                         className="pointer-events-none"
+                      />
+                    </g>
+
+                    {/* Midpoint handle for moving dimension */}
+                    <g className="cursor-move">
+                      <circle
+                        cx={midX}
+                        cy={midY}
+                        r={16}
+                        fill="transparent"
+                        data-element-id={el.id}
                       />
                     </g>
                   </>
@@ -1089,6 +1292,78 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             );
           }
 
+          // Substation Cabinet with Two Reverse Diagonal Lines (X inside)
+          if (el.symbolKind === 'substation_cross') {
+            const w = el.width || 44;
+            const h = el.height || 24;
+            const halfW = w / 2;
+            const halfH = h / 2;
+            return (
+              <g
+                key={el.id}
+                data-element-id={el.id}
+                onDoubleClick={() => handleDoubleClick(el)}
+                className="cursor-pointer"
+              >
+                {/* Cabinet Box with Two Reverse Diagonal Lines Inside */}
+                <g transform={`translate(${el.x - halfW}, ${el.y - halfH})`}>
+                  <rect
+                    width={w}
+                    height={h}
+                    fill="#fef08a"
+                    stroke="#000000"
+                    strokeWidth={1.8}
+                    data-element-id={el.id}
+                  />
+                  {/* Reverse diagonal line 1 (top-left to bottom-right) */}
+                  <line
+                    x1={0}
+                    y1={0}
+                    x2={w}
+                    y2={h}
+                    stroke="#000000"
+                    strokeWidth={1.5}
+                    data-element-id={el.id}
+                  />
+                  {/* Reverse diagonal line 2 (top-right to bottom-left) */}
+                  <line
+                    x1={w}
+                    y1={0}
+                    x2={0}
+                    y2={h}
+                    stroke="#000000"
+                    strokeWidth={1.5}
+                    data-element-id={el.id}
+                  />
+                </g>
+                {/* Station Code label underneath like C973018/5 */}
+                {el.label && (
+                  <text
+                    x={el.x}
+                    y={el.y + halfH + 16}
+                    textAnchor="middle"
+                    className="font-bold text-[13px] fill-black select-none font-mono"
+                    data-element-id={el.id}
+                  >
+                    {el.label}
+                  </text>
+                )}
+                {isSelected && (
+                  <rect
+                    x={el.x - halfW - 3}
+                    y={el.y - halfH - 3}
+                    width={w + 6}
+                    height={h + 24}
+                    fill="none"
+                    stroke="#3b82f6"
+                    strokeWidth={1.5}
+                    strokeDasharray="3 3"
+                  />
+                )}
+              </g>
+            );
+          }
+
           // Joint Symbol
           if (el.symbolKind === 'joint') {
             return (
@@ -1228,7 +1503,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 onDoubleClick={() => handleDoubleClick(el)}
                 className="cursor-pointer"
               >
-                {isSelected && (
+                {isSelected && editingLabelId !== el.id && (
                   <rect
                     x={el.x - 4}
                     y={el.y - (el.fontSize || 13)}
@@ -1240,15 +1515,40 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                     strokeDasharray="2 2"
                   />
                 )}
-                <text
-                  x={el.x}
-                  y={el.y}
-                  fontSize={el.fontSize || 13}
-                  className="font-['Cairo',sans-serif] font-bold fill-gray-900 select-none"
-                  data-element-id={el.id}
-                >
-                  {el.text}
-                </text>
+                {editingLabelId === el.id ? (
+                  <foreignObject
+                    x={el.x - 4}
+                    y={el.y - 16}
+                    width={180}
+                    height={30}
+                    className="overflow-visible pointer-events-auto"
+                    onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      value={tempLabelText}
+                      onChange={(e) => setTempLabelText(e.target.value)}
+                      onBlur={() => handleSaveLabel(el.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleSaveLabel(el.id);
+                        if (e.key === 'Escape') setEditingLabelId(null);
+                      }}
+                      className="bg-white border-2 border-blue-500 rounded px-1.5 py-0.5 text-xs font-bold font-['Cairo',sans-serif] text-slate-900 outline-none shadow-md w-full"
+                    />
+                  </foreignObject>
+                ) : (
+                  <text
+                    x={el.x}
+                    y={el.y}
+                    fontSize={el.fontSize || 13}
+                    className="font-['Cairo',sans-serif] font-bold fill-gray-900 select-none"
+                    data-element-id={el.id}
+                  >
+                    {el.text}
+                  </text>
+                )}
               </g>
             );
           }
@@ -1421,143 +1721,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
       </svg>
 
-      {/* Floating On-Canvas Quick Length Toolbar when a Line or Dimension is selected */}
-      {selectedLine && selectedLineInfo && (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 bg-slate-900/95 text-white backdrop-blur-md px-3.5 py-2 rounded-xl shadow-2xl border border-slate-700/80 flex items-center gap-2.5 z-30 font-['Cairo',sans-serif] text-xs">
-          {/* Current Length display */}
-          <div className="flex items-center gap-1.5 pl-2 border-l border-slate-700">
-            <Ruler className="w-4 h-4 text-orange-400" />
-            <div className="leading-tight">
-              <div className="text-[10px] text-slate-400">طول الخط الحالي:</div>
-              <div className="font-black font-mono text-amber-300 text-sm">
-                {selectedLineInfo.lengthMeters} م
-              </div>
-            </div>
-          </div>
-
-          {/* Quick Increase / Decrease Buttons */}
-          <div className="flex items-center gap-1">
-            <span className="text-[10px] text-slate-400 font-bold ml-1">زيادة الطول:</span>
-            <button
-              onClick={() => handleQuickLengthen(1)}
-              className="px-2 py-1 bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold rounded-md flex items-center gap-0.5 transition-all shadow-xs"
-              title="زيادة طول الخط بمقدار 1 متر"
-            >
-              <Plus className="w-3 h-3" />
-              <span>1م</span>
-            </button>
-            <button
-              onClick={() => handleQuickLengthen(5)}
-              className="px-2 py-1 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold rounded-md flex items-center gap-0.5 transition-all shadow-xs"
-              title="زيادة طول الخط بمقدار 5 أمتار"
-            >
-              <Plus className="w-3 h-3" />
-              <span>5م</span>
-            </button>
-            <button
-              onClick={() => handleQuickLengthen(-1)}
-              disabled={selectedLineInfo.lengthMeters <= 1}
-              className="px-1.5 py-1 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-bold rounded-md flex items-center gap-0.5 transition-all border border-slate-700"
-              title="إنقاص متر واحد"
-            >
-              <Minus className="w-3 h-3" />
-              <span>1م</span>
-            </button>
-          </div>
-
-          {/* Direct Input */}
-          <div className="flex items-center gap-1 pr-1 border-r border-slate-700 mr-1">
-            <input
-              type="number"
-              min="0.5"
-              step="0.5"
-              value={quickLengthInput}
-              onChange={(e) => setQuickLengthInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleApplyCustomLength();
-              }}
-              placeholder={`${selectedLineInfo.lengthMeters}`}
-              className="w-14 bg-slate-800 border border-slate-600 rounded px-1.5 py-0.5 text-center font-mono font-bold text-xs text-white focus:outline-none focus:ring-1 focus:ring-orange-400"
-            />
-            <span className="text-[11px] text-slate-400">م</span>
-            <button
-              onClick={handleApplyCustomLength}
-              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold rounded-md text-[11px] transition-all"
-            >
-              تطبيق
-            </button>
-          </div>
-
-          {/* Anchor Direction Toggle */}
-          <div className="flex items-center gap-1 bg-slate-800/80 p-0.5 rounded-lg border border-slate-700/60 text-[10px]">
-            <button
-              onClick={() => setAnchorMode('start')}
-              className={`px-1.5 py-0.5 rounded transition-all ${
-                anchorMode === 'start'
-                  ? 'bg-blue-600 text-white font-bold'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-              title="تمديد للأمام (النهاية تتحرك)"
-            >
-              تمديد للأمام
-            </button>
-            <button
-              onClick={() => setAnchorMode('end')}
-              className={`px-1.5 py-0.5 rounded transition-all ${
-                anchorMode === 'end'
-                  ? 'bg-blue-600 text-white font-bold'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-              title="تمديد للخلف (البداية تتحرك)"
-            >
-              تمديد للخلف
-            </button>
-          </div>
-
-          {/* Auto Calculate Totals button */}
-          {onAutoCalculateLengths && (
-            <button
-              onClick={onAutoCalculateLengths}
-              className="flex items-center gap-1 px-2 py-1 bg-amber-600/30 hover:bg-amber-600/50 text-amber-300 rounded-md border border-amber-500/40 text-[11px] font-bold"
-              title="تحديث وحساب أطوال الحفرية وأمر العمل تلقائياً"
-            >
-              <Sparkles className="w-3 h-3 text-amber-400" />
-              <span>تحديث أمر العمل</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Floating Inline Label / Text Editor Modal */}
-      {editingLabelId && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur-sm shadow-xl border border-slate-300 rounded-lg p-2.5 flex items-center gap-2 z-30 font-['Cairo',sans-serif]">
-          <span className="text-xs font-bold text-slate-700">تعديل النص / القياس:</span>
-          <input
-            type="text"
-            value={tempLabelText}
-            onChange={(e) => setTempLabelText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSaveLabel(editingLabelId);
-              if (e.key === 'Escape') setEditingLabelId(null);
-            }}
-            autoFocus
-            className="border border-slate-300 rounded px-2 py-1 text-xs font-bold focus:ring-2 focus:ring-blue-500 focus:outline-none w-44 font-mono"
-            placeholder="مثال: AS 6.00M أو C973018/5"
-          />
-          <button
-            onClick={() => handleSaveLabel(editingLabelId)}
-            className="bg-blue-600 hover:bg-blue-500 text-white text-xs px-2.5 py-1 rounded font-bold"
-          >
-            حفظ
-          </button>
-          <button
-            onClick={() => setEditingLabelId(null)}
-            className="text-slate-500 hover:text-slate-700 text-xs px-1.5 py-1"
-          >
-            إلغاء
-          </button>
-        </div>
-      )}
     </div>
   );
 };
