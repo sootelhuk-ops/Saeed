@@ -59,8 +59,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [editingLabelId, setEditingLabelId] = useState<string | null>(null);
   const [tempLabelText, setTempLabelText] = useState<string>('');
 
-  // Grip stretching states (AutoCAD vertex grips)
-  const [activeGrip, setActiveGrip] = useState<'start' | 'end' | null>(null);
+  // Grip stretching states (AutoCAD vertex grips & textbox resizing)
+  const [activeGrip, setActiveGrip] = useState<'start' | 'end' | 'resize-textbox' | null>(null);
   const [gripElementId, setGripElementId] = useState<string | null>(null);
   const [liveGripLength, setLiveGripLength] = useState<number | null>(null);
   const [liveGripCoord, setLiveGripCoord] = useState<Point | null>(null);
@@ -158,33 +158,34 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // If in select mode
     if (activeTool === 'select') {
       const target = e.target as SVGElement;
-      const gripType = target.getAttribute('data-grip-type') as 'start' | 'end' | null;
+      const gripType = target.getAttribute('data-grip-type') as 'start' | 'end' | 'resize-textbox' | null;
       const gripElemId = target.getAttribute('data-grip-element-id');
 
       if (gripType && gripElemId) {
-        // User clicked directly on an endpoint grip to stretch/lengthen the line!
         setActiveGrip(gripType);
         setGripElementId(gripElemId);
         setSelectedElementId(gripElemId);
 
-        // Record any connected symbols at this endpoint (e.g. SP or Substation)
-        const targetLine = elements.find((x) => x.id === gripElemId);
-        if (targetLine) {
-          const gripPoint =
-            gripType === 'start'
-              ? { x: targetLine.x, y: targetLine.y }
-              : { x: targetLine.x2 ?? targetLine.x, y: targetLine.y2 ?? targetLine.y };
+        if (gripType === 'start' || gripType === 'end') {
+          // Record any connected symbols at this endpoint (e.g. SP or Substation)
+          const targetLine = elements.find((x) => x.id === gripElemId);
+          if (targetLine) {
+            const gripPoint =
+              gripType === 'start'
+                ? { x: targetLine.x, y: targetLine.y }
+                : { x: targetLine.x2 ?? targetLine.x, y: targetLine.y2 ?? targetLine.y };
 
-          const connected = elements
-            .filter(
-              (item) =>
-                item.id !== gripElemId &&
-                (item.type === 'symbol' || item.type === 'custom_symbol') &&
-                Math.hypot(item.x - gripPoint.x, item.y - gripPoint.y) <= 26
-            )
-            .map((item) => ({ id: item.id, x: item.x, y: item.y }));
+            const connected = elements
+              .filter(
+                (item) =>
+                  item.id !== gripElemId &&
+                  (item.type === 'symbol' || item.type === 'custom_symbol') &&
+                  Math.hypot(item.x - gripPoint.x, item.y - gripPoint.y) <= 26
+              )
+              .map((item) => ({ id: item.id, x: item.x, y: item.y }));
 
-          setInitialSymbolPositions(connected);
+            setInitialSymbolPositions(connected);
+          }
         }
         return;
       }
@@ -256,7 +257,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         height: 24,
         strokeColor: '#000000',
         strokeWidth: 1.5,
-        label: 'C973018/5',
+        label: 'محطة 973018',
         labelPosition: 'bottom',
       };
       const updated = [...elements, newEl];
@@ -267,24 +268,48 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
 
-    if (activeTool === 'substation_cross') {
+    if (activeTool === 'cabinet' || activeTool === 'substation_cross') {
       const newEl: CanvasElement = {
-        id: `substation-cross-${Date.now()}`,
+        id: `cabinet-${Date.now()}`,
         type: 'symbol',
-        symbolKind: 'substation_cross',
+        symbolKind: 'cabinet',
         x: coords.x,
         y: coords.y,
         width: 44,
         height: 24,
         strokeColor: '#000000',
         strokeWidth: 1.5,
-        label: 'C973018/5',
+        label: 'كابينة C973018/5',
         labelPosition: 'bottom',
       };
       const updated = [...elements, newEl];
       setElements(updated);
       onElementsChange?.(updated);
       setSelectedElementId(newEl.id);
+      setActiveTool('select');
+      return;
+    }
+
+    if (activeTool === 'textbox') {
+      const newEl: CanvasElement = {
+        id: `textbox-${Date.now()}`,
+        type: 'textbox',
+        x: coords.x,
+        y: coords.y,
+        width: 140,
+        height: 52,
+        strokeColor: '#334155',
+        strokeWidth: 1.5,
+        fillColor: '#ffffff',
+        text: 'مربع نصي',
+        fontSize: 12,
+      };
+      const updated = [...elements, newEl];
+      setElements(updated);
+      onElementsChange?.(updated);
+      setSelectedElementId(newEl.id);
+      setEditingLabelId(newEl.id);
+      setTempLabelText(newEl.text || 'مربع نصي');
       setActiveTool('select');
       return;
     }
@@ -447,6 +472,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           return item;
         });
 
+        setElements(updated);
+      }
+      return;
+    }
+
+    // If resizing a textbox via bottom-right grip
+    if (activeGrip === 'resize-textbox' && gripElementId) {
+      const target = elements.find((x) => x.id === gripElementId);
+      if (target) {
+        const newW = Math.max(50, rawCoords.x - target.x);
+        const newH = Math.max(26, rawCoords.y - target.y);
+        const updated = elements.map((item) =>
+          item.id === gripElementId ? { ...item, width: newW, height: newH } : item
+        );
         setElements(updated);
       }
       return;
@@ -1224,7 +1263,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             );
           }
 
-          // Substation C Symbol (matching IMG_5554)
+          // Substation Symbol (المحطة: صندوق بخطين عكسيين متقاطعين ⤫)
           if (el.symbolKind === 'substation') {
             const w = el.width || 44;
             const h = el.height || 24;
@@ -1237,75 +1276,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 onDoubleClick={() => handleDoubleClick(el)}
                 className="cursor-pointer"
               >
-                {/* Station Box: split diagonally blue and yellow */}
-                <g transform={`translate(${el.x - halfW}, ${el.y - halfH})`}>
-                  {/* Outer border & yellow base */}
-                  <rect
-                    width={w}
-                    height={h}
-                    fill="#facc15"
-                    stroke="#000000"
-                    strokeWidth={1.5}
-                    data-element-id={el.id}
-                  />
-                  {/* Dark Blue Triangle Half */}
-                  <polygon
-                    points={`0,0 ${w},0 0,${h}`}
-                    fill="#0022cc"
-                    data-element-id={el.id}
-                  />
-                  {/* Diagonal dividing line */}
-                  <line
-                    x1={0}
-                    y1={h}
-                    x2={w}
-                    y2={0}
-                    stroke="#000000"
-                    strokeWidth={1}
-                  />
-                </g>
-                {/* Station Code label underneath like C973018/5 */}
-                {el.label && (
-                  <text
-                    x={el.x}
-                    y={el.y + halfH + 16}
-                    textAnchor="middle"
-                    className="font-bold text-[13px] fill-black select-none font-mono"
-                    data-element-id={el.id}
-                  >
-                    {el.label}
-                  </text>
-                )}
-                {isSelected && (
-                  <rect
-                    x={el.x - halfW - 3}
-                    y={el.y - halfH - 3}
-                    width={w + 6}
-                    height={h + 24}
-                    fill="none"
-                    stroke="#3b82f6"
-                    strokeWidth={1.5}
-                    strokeDasharray="3 3"
-                  />
-                )}
-              </g>
-            );
-          }
-
-          // Substation Cabinet with Two Reverse Diagonal Lines (X inside)
-          if (el.symbolKind === 'substation_cross') {
-            const w = el.width || 44;
-            const h = el.height || 24;
-            const halfW = w / 2;
-            const halfH = h / 2;
-            return (
-              <g
-                key={el.id}
-                data-element-id={el.id}
-                onDoubleClick={() => handleDoubleClick(el)}
-                className="cursor-pointer"
-              >
-                {/* Cabinet Box with Two Reverse Diagonal Lines Inside */}
+                {/* Station Box with Two Reverse Diagonal Lines Inside (⤫) */}
                 <g transform={`translate(${el.x - halfW}, ${el.y - halfH})`}>
                   <rect
                     width={w}
@@ -1337,6 +1308,74 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   />
                 </g>
                 {/* Station Code label underneath like C973018/5 */}
+                {el.label && (
+                  <text
+                    x={el.x}
+                    y={el.y + halfH + 16}
+                    textAnchor="middle"
+                    className="font-bold text-[13px] fill-black select-none font-mono"
+                    data-element-id={el.id}
+                  >
+                    {el.label}
+                  </text>
+                )}
+                {isSelected && (
+                  <rect
+                    x={el.x - halfW - 3}
+                    y={el.y - halfH - 3}
+                    width={w + 6}
+                    height={h + 24}
+                    fill="none"
+                    stroke="#3b82f6"
+                    strokeWidth={1.5}
+                    strokeDasharray="3 3"
+                  />
+                )}
+              </g>
+            );
+          }
+
+          // Cabinet Symbol (الكبينة: كابينة توزيع بنصفين مثلثين أصفر وأزرق)
+          if (el.symbolKind === 'cabinet' || el.symbolKind === 'substation_cross') {
+            const w = el.width || 44;
+            const h = el.height || 24;
+            const halfW = w / 2;
+            const halfH = h / 2;
+            return (
+              <g
+                key={el.id}
+                data-element-id={el.id}
+                onDoubleClick={() => handleDoubleClick(el)}
+                className="cursor-pointer"
+              >
+                {/* Cabinet Box: split diagonally blue and yellow */}
+                <g transform={`translate(${el.x - halfW}, ${el.y - halfH})`}>
+                  {/* Outer border & yellow base */}
+                  <rect
+                    width={w}
+                    height={h}
+                    fill="#facc15"
+                    stroke="#000000"
+                    strokeWidth={1.5}
+                    data-element-id={el.id}
+                  />
+                  {/* Dark Blue Triangle Half */}
+                  <polygon
+                    points={`0,0 ${w},0 0,${h}`}
+                    fill="#0022cc"
+                    data-element-id={el.id}
+                  />
+                  {/* Diagonal dividing line */}
+                  <line
+                    x1={0}
+                    y1={h}
+                    x2={w}
+                    y2={0}
+                    stroke="#000000"
+                    strokeWidth={1}
+                  />
+                </g>
+                {/* Cabinet Code label underneath like C973018/5 */}
                 {el.label && (
                   <text
                     x={el.x}
@@ -1548,6 +1587,95 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   >
                     {el.text}
                   </text>
+                )}
+              </g>
+            );
+          }
+
+          // Textbox Element (مربع نصي محدد مع إمكانية كتابة نص وتحريك وتغيير حجم)
+          if (el.type === 'textbox') {
+            const w = el.width || 140;
+            const h = el.height || 52;
+            const isEditing = editingLabelId === el.id;
+
+            return (
+              <g
+                key={el.id}
+                data-element-id={el.id}
+                onDoubleClick={() => {
+                  setEditingLabelId(el.id);
+                  setTempLabelText(el.text || '');
+                }}
+                className="cursor-pointer"
+              >
+                {/* Border Box with fill */}
+                <rect
+                  x={el.x}
+                  y={el.y}
+                  width={w}
+                  height={h}
+                  rx={4}
+                  fill={el.fillColor || '#ffffff'}
+                  stroke={isSelected ? '#3b82f6' : (el.strokeColor || '#334155')}
+                  strokeWidth={isSelected ? 2 : (el.strokeWidth || 1.5)}
+                  strokeDasharray={isSelected ? '4 2' : 'none'}
+                  data-element-id={el.id}
+                  className="shadow-sm"
+                />
+
+                {/* Text Content inside Box */}
+                <foreignObject
+                  x={el.x + 3}
+                  y={el.y + 3}
+                  width={Math.max(20, w - 6)}
+                  height={Math.max(20, h - 6)}
+                  className="overflow-hidden"
+                >
+                  {isEditing ? (
+                    <div className="w-full h-full flex items-center justify-center p-0.5">
+                      <textarea
+                        autoFocus
+                        value={tempLabelText}
+                        onChange={(e) => setTempLabelText(e.target.value)}
+                        onBlur={() => handleSaveLabel(el.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                            handleSaveLabel(el.id);
+                          } else if (e.key === 'Escape') {
+                            setEditingLabelId(null);
+                          }
+                        }}
+                        className="w-full h-full text-xs font-bold text-slate-900 bg-amber-50/90 border border-orange-400 rounded outline-none p-1 text-center resize-none select-text font-['Cairo',sans-serif]"
+                        placeholder="اكتب في المربع النصي..."
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      data-element-id={el.id}
+                      className="w-full h-full flex items-center justify-center text-center p-1 font-bold text-slate-800 text-xs select-none leading-snug break-words font-['Cairo',sans-serif]"
+                      style={{ fontSize: `${el.fontSize || 12}px` }}
+                      title="انقر نقراً مزدوجاً لتحرير النص بالمربع"
+                    >
+                      {el.text || 'مربع نصي'}
+                    </div>
+                  )}
+                </foreignObject>
+
+                {/* Resize Grip at Bottom-Right */}
+                {isSelected && (
+                  <g className="cursor-se-resize">
+                    <title>سحب لتغيير حجم المربع النصي</title>
+                    <circle
+                      cx={el.x + w}
+                      cy={el.y + h}
+                      r={7}
+                      fill="#3b82f6"
+                      stroke="#ffffff"
+                      strokeWidth={1.5}
+                      data-grip-type="resize-textbox"
+                      data-grip-element-id={el.id}
+                    />
+                  </g>
                 )}
               </g>
             );
