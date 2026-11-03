@@ -23,6 +23,7 @@ interface CadCanvasProps {
   width?: number;
   height?: number;
   onAutoCalculateLengths?: () => void;
+  onDoubleClickElement?: (element: CanvasElement) => void;
 }
 
 export const CadCanvas: React.FC<CadCanvasProps> = ({
@@ -40,6 +41,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   width = 750,
   height = 700,
   onAutoCalculateLengths,
+  onDoubleClickElement,
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [drawingStart, setDrawingStart] = useState<Point | null>(null);
@@ -81,7 +83,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     });
     setElements(updated);
     onElementsChange?.(updated);
-    onAutoCalculateLengths?.();
+    // Trench and soil lengths in header are preserved and edited manually
   };
 
   const handleCommitLineLength = (
@@ -119,7 +121,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       });
       setElements(updated);
       onElementsChange?.(updated);
-      onAutoCalculateLengths?.();
+      // Trench and soil lengths in header are preserved and edited manually
     }
   };
 
@@ -547,7 +549,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setLiveGripCoord(null);
       setInitialSymbolPositions([]);
       onElementsChange?.(elements);
-      onAutoCalculateLengths?.();
       return;
     }
 
@@ -556,7 +557,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       dragInitialElementRef.current = null;
       dragConnectedSymbolsRef.current = [];
       onElementsChange?.(elements);
-      onAutoCalculateLengths?.();
       return;
     }
 
@@ -700,8 +700,57 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const handleDoubleClick = (el: CanvasElement) => {
-    setEditingLabelId(el.id);
-    setTempLabelText(el.label || el.text || '');
+    setSelectedElementId(el.id);
+    if (onDoubleClickElement) {
+      onDoubleClickElement(el);
+    } else {
+      setEditingLabelId(el.id);
+      setTempLabelText(el.label || el.text || '');
+    }
+  };
+
+  const handleSvgDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    const target = e.target as SVGElement;
+    const elementId = target.getAttribute('data-element-id');
+    if (elementId) {
+      const el = elements.find((x) => x.id === elementId);
+      if (el) {
+        handleDoubleClick(el);
+        return;
+      }
+    }
+    const coords = getCanvasCoords(e);
+    // Find closest element
+    for (const el of [...elements].reverse()) {
+      if (el.type === 'line' || el.type === 'dimension') {
+        const p1 = { x: el.x, y: el.y };
+        const p2 = { x: el.x2 ?? el.x, y: el.y2 ?? el.y };
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const lengthSq = dx * dx + dy * dy;
+        let t = lengthSq === 0 ? 0 : ((coords.x - p1.x) * dx + (coords.y - p1.y) * dy) / lengthSq;
+        t = Math.max(0, Math.min(1, t));
+        const projX = p1.x + t * dx;
+        const projY = p1.y + t * dy;
+        const dist = Math.hypot(coords.x - projX, coords.y - projY);
+        if (dist <= 22) {
+          handleDoubleClick(el);
+          return;
+        }
+      } else {
+        const w = el.width || 36;
+        const h = el.height || 36;
+        if (
+          coords.x >= el.x - w / 2 - 12 &&
+          coords.x <= el.x + w / 2 + 12 &&
+          coords.y >= el.y - h / 2 - 12 &&
+          coords.y <= el.y + h / 2 + 12
+        ) {
+          handleDoubleClick(el);
+          return;
+        }
+      }
+    }
   };
 
   const handleSaveLabel = (id: string) => {
@@ -730,6 +779,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
+        onDoubleClick={handleSvgDoubleClick}
       >
         <defs>
           {/* Dimension arrow markers */}

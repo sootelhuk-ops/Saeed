@@ -18,6 +18,7 @@ import { WorkOrderModal } from './components/WorkOrderModal';
 import { CustomToolModal } from './components/CustomToolModal';
 import { SignatureModal } from './components/SignatureModal';
 import { DriveModal } from './components/DriveModal';
+import { ElementPropertiesModal } from './components/ElementPropertiesModal';
 import { exportToPdf, exportToPng } from './utils/exportPdf';
 import {
   getLineLengthInfo,
@@ -80,6 +81,7 @@ export default function App() {
   const [showReferenceModal, setShowReferenceModal] = useState(false);
   const [referenceTab, setReferenceTab] = useState<'5555' | '5554'>('5555');
   const [isDriveModalOpen, setIsDriveModalOpen] = useState(false);
+  const [inspectedElementId, setInspectedElementId] = useState<string | null>(null);
 
   // File input ref for inserting images onto canvas
   const imageUploadRef = useRef<HTMLInputElement | null>(null);
@@ -89,7 +91,7 @@ export default function App() {
   const [moveConnectedSymbols, setMoveConnectedSymbols] = useState<boolean>(true);
   const [autoSyncWorkOrder, setAutoSyncWorkOrder] = useState<boolean>(true);
 
-  // Resize line with options and sync work order
+  // Resize line with options - trench, asphalt, soil, tile lengths in header are edited manually by user
   const handleResizeLine = (lineId: string, targetMeters: number) => {
     const updated = resizeLineElement(elements, lineId, targetMeters, {
       anchor: inspectorAnchor,
@@ -98,22 +100,7 @@ export default function App() {
     });
     setElements(updated);
     handleElementsChange(updated);
-
-    if (autoSyncWorkOrder) {
-      const totals = calculateTotalsFromElements(updated);
-      setWorkOrder((prev) => ({
-        ...prev,
-        trenchLengthDisplay: `${Math.round(totals.totalTrench)}M`,
-        trenchLength: `${totals.totalTrench.toFixed(2)} M`,
-        asphaltLength: `${totals.totalAsphalt.toFixed(2)} M`,
-        soilLength: `${totals.totalSoil.toFixed(2)}M`,
-        tileLength: `${totals.totalTile.toFixed(2)}M`,
-        cables: {
-          ...prev.cables,
-          c70: `${Math.round(totals.totalTrench)}`,
-        },
-      }));
-    }
+    // Manual lengths (trench, asphalt, soil, tile) are preserved and never automatically overwritten
   };
 
   // Update history on elements change
@@ -464,6 +451,7 @@ export default function App() {
                   customTools={customTools}
                   onElementsChange={handleElementsChange}
                   onAutoCalculateLengths={handleAutoCalculateLengths}
+                  onDoubleClickElement={(el) => setInspectedElementId(el.id)}
                   width={734}
                   height={800}
                 />
@@ -481,384 +469,6 @@ export default function App() {
             </div>
           </div>
         </main>
-
-        {/* Selected Element Quick Floating Inspector Panel */}
-        {selectedElement && (
-          <aside className="w-72 bg-white border-r border-slate-200 shadow-xl flex flex-col z-10 text-xs font-['Cairo',sans-serif]">
-            <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
-              <span className="font-bold flex items-center gap-1.5">
-                <Sliders className="w-4 h-4 text-orange-400" />
-                خصائص العنصر المحدد
-              </span>
-              <button
-                onClick={() => setSelectedElementId(null)}
-                className="text-slate-400 hover:text-white"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="p-4 space-y-4 flex-1 overflow-y-auto">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  نوع العنصر
-                </label>
-                <span className="inline-block px-2 py-0.5 rounded bg-slate-100 font-mono font-bold text-slate-700">
-                  {selectedElement.type} {selectedElement.symbolKind ? `(${selectedElement.symbolKind})` : ''}
-                </span>
-              </div>
-
-              {/* Line Length & Elongation Controls */}
-              {(selectedElement.type === 'line' || selectedElement.type === 'dimension') &&
-                selectedElement.x2 !== undefined &&
-                selectedElement.y2 !== undefined && (
-                  <div className="bg-gradient-to-br from-blue-50 to-indigo-50/50 border border-blue-200 rounded-xl p-3.5 space-y-3 shadow-xs">
-                    <div className="flex items-center justify-between border-b border-blue-200 pb-2">
-                      <div className="flex items-center gap-1.5 text-blue-900 font-bold text-xs">
-                        <Ruler className="w-4 h-4 text-blue-600" />
-                        <span>التحكم في طول الخط</span>
-                      </div>
-                      <span className="font-mono font-black text-blue-700 bg-white px-2 py-0.5 rounded-full border border-blue-200 text-xs shadow-2xs">
-                        {getLineLengthInfo(selectedElement)?.lengthMeters || 0} م
-                      </span>
-                    </div>
-
-                    {/* Quick Increase Steppers */}
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
-                        زيادة سريعة في طول الخط:
-                      </label>
-                      <div className="grid grid-cols-4 gap-1">
-                        <button
-                          onClick={() =>
-                            handleResizeLine(
-                              selectedElement.id,
-                              (getLineLengthInfo(selectedElement)?.lengthMeters || 0) + 0.5
-                            )
-                          }
-                          className="px-1 py-1.5 bg-white hover:bg-blue-600 hover:text-white border border-blue-300 text-blue-700 rounded-lg font-bold text-xs transition-colors shadow-2xs"
-                          title="زيادة نصف متر"
-                        >
-                          +0.5م
-                        </button>
-                        <button
-                          onClick={() =>
-                            handleResizeLine(
-                              selectedElement.id,
-                              (getLineLengthInfo(selectedElement)?.lengthMeters || 0) + 1.0
-                            )
-                          }
-                          className="px-1 py-1.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold text-xs transition-colors shadow-2xs"
-                          title="زيادة متر واحد"
-                        >
-                          +1.0م
-                        </button>
-                        <button
-                          onClick={() =>
-                            handleResizeLine(
-                              selectedElement.id,
-                              (getLineLengthInfo(selectedElement)?.lengthMeters || 0) + 2.0
-                            )
-                          }
-                          className="px-1 py-1.5 bg-blue-700 hover:bg-blue-600 text-white rounded-lg font-bold text-xs transition-colors shadow-2xs"
-                          title="زيادة مترين"
-                        >
-                          +2.0م
-                        </button>
-                        <button
-                          onClick={() =>
-                            handleResizeLine(
-                              selectedElement.id,
-                              (getLineLengthInfo(selectedElement)?.lengthMeters || 0) + 5.0
-                            )
-                          }
-                          className="px-1 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-bold text-xs transition-colors shadow-2xs"
-                          title="زيادة 5 أمتار"
-                        >
-                          +5.0م
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-1 mt-1">
-                        <button
-                          onClick={() =>
-                            handleResizeLine(
-                              selectedElement.id,
-                              Math.max(
-                                0.5,
-                                (getLineLengthInfo(selectedElement)?.lengthMeters || 0) - 1.0
-                              )
-                            )
-                          }
-                          className="px-2 py-1 bg-white hover:bg-slate-200 border border-slate-300 text-slate-700 rounded-lg font-bold text-[11px] transition-colors"
-                          title="إنقاص متر"
-                        >
-                          - 1.0م (إنقاص)
-                        </button>
-                        <button
-                          onClick={() =>
-                            handleResizeLine(
-                              selectedElement.id,
-                              Math.max(
-                                0.5,
-                                (getLineLengthInfo(selectedElement)?.lengthMeters || 0) - 5.0
-                              )
-                            )
-                          }
-                          className="px-2 py-1 bg-white hover:bg-slate-200 border border-slate-300 text-slate-700 rounded-lg font-bold text-[11px] transition-colors"
-                          title="إنقاص 5 أمتار"
-                        >
-                          - 5.0م (إنقاص)
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Direct Custom Length Input */}
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        تحديد الطول الإجمالي بالمتر:
-                      </label>
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min="0.5"
-                          step="0.5"
-                          value={getLineLengthInfo(selectedElement)?.lengthMeters || 0}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value);
-                            if (!isNaN(val) && val > 0) {
-                              handleResizeLine(selectedElement.id, val);
-                            }
-                          }}
-                          className="w-full bg-white border border-blue-300 rounded-lg px-2.5 py-1.5 font-mono font-bold text-xs text-blue-900 focus:ring-2 focus:ring-blue-500 focus:outline-none"
-                        />
-                        <span className="font-bold text-blue-900 text-xs">متر</span>
-                      </div>
-                    </div>
-
-                    {/* Extension Direction / Anchor */}
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
-                        جهة التمديد والزيادة:
-                      </label>
-                      <div className="grid grid-cols-3 gap-1 text-[10px]">
-                        <button
-                          onClick={() => setInspectorAnchor('start')}
-                          className={`py-1 px-1 rounded-md font-bold transition-all ${
-                            inspectorAnchor === 'start'
-                              ? 'bg-blue-600 text-white shadow-2xs'
-                              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                          title="تثبيت البداية وتمديد الطرف الآخر"
-                        >
-                          من النهاية ◀
-                        </button>
-                        <button
-                          onClick={() => setInspectorAnchor('end')}
-                          className={`py-1 px-1 rounded-md font-bold transition-all ${
-                            inspectorAnchor === 'end'
-                              ? 'bg-blue-600 text-white shadow-2xs'
-                              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                          title="تثبيت النهاية وتمديد البداية للخلف"
-                        >
-                          من البداية ▶
-                        </button>
-                        <button
-                          onClick={() => setInspectorAnchor('center')}
-                          className={`py-1 px-1 rounded-md font-bold transition-all ${
-                            inspectorAnchor === 'center'
-                              ? 'bg-blue-600 text-white shadow-2xs'
-                              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                          }`}
-                          title="تمديد متساوي من الطرفين"
-                        >
-                          من الطرفين
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Options */}
-                    <div className="space-y-1.5 pt-1 text-[11px] text-slate-600">
-                      <label className="flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={moveConnectedSymbols}
-                          onChange={(e) => setMoveConnectedSymbols(e.target.checked)}
-                          className="rounded border-slate-300 text-blue-600 accent-blue-600"
-                        />
-                        <span>تحريك النقطة المتصلة (SP / المحطة)</span>
-                      </label>
-                      <label className="flex items-center gap-1.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={autoSyncWorkOrder}
-                          onChange={(e) => setAutoSyncWorkOrder(e.target.checked)}
-                          className="rounded border-slate-300 text-blue-600 accent-blue-600"
-                        />
-                        <span>مزامنة جدول أمر العمل تلقائياً</span>
-                      </label>
-                    </div>
-
-                    <button
-                      onClick={handleAutoCalculateLengths}
-                      className="w-full flex items-center justify-center gap-1 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold text-xs transition-colors shadow-2xs"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>تحديث حسابات أمر العمل الآن</span>
-                    </button>
-                  </div>
-                )}
-
-              {/* Label / Dimension Text */}
-              {(selectedElement.label !== undefined || selectedElement.type === 'line' || selectedElement.type === 'dimension') && (
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    نص القياس / الرمز
-                  </label>
-                  <input
-                    type="text"
-                    value={selectedElement.label || ''}
-                    onChange={(e) => {
-                      const updated = elements.map((item) =>
-                        item.id === selectedElement.id
-                          ? { ...item, label: e.target.value }
-                          : item
-                      );
-                      setElements(updated);
-                      handleElementsChange(updated);
-                    }}
-                    className="w-full border border-slate-300 rounded px-2 py-1.5 font-bold font-mono text-xs focus:ring-1 focus:ring-blue-500"
-                    placeholder="مثال: AS 6.00M أو NG15.0M"
-                  />
-                </div>
-              )}
-
-              {/* Text content if text element */}
-              {selectedElement.type === 'text' && (
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    محتوى النص
-                  </label>
-                  <input
-                    type="text"
-                    value={selectedElement.text || ''}
-                    onChange={(e) => {
-                      const updated = elements.map((item) =>
-                        item.id === selectedElement.id
-                          ? { ...item, text: e.target.value }
-                          : item
-                      );
-                      setElements(updated);
-                      handleElementsChange(updated);
-                    }}
-                    className="w-full border border-slate-300 rounded px-2 py-1.5 font-bold text-xs focus:ring-1 focus:ring-blue-500"
-                  />
-                </div>
-              )}
-
-              {/* Soil Type */}
-              {selectedElement.soilType && (
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    نوع التربة
-                  </label>
-                  <select
-                    value={selectedElement.soilType}
-                    onChange={(e) => {
-                      const soil = e.target.value as any;
-                      const updated = elements.map((item) =>
-                        item.id === selectedElement.id
-                          ? {
-                              ...item,
-                              soilType: soil,
-                              strokeColor:
-                                soil === 'T'
-                                  ? '#059669'
-                                  : soil === 'NG'
-                                  ? '#0022cc'
-                                  : '#0022cc',
-                            }
-                          : item
-                      );
-                      setElements(updated);
-                      handleElementsChange(updated);
-                    }}
-                    className="w-full border border-slate-300 rounded px-2 py-1 text-xs"
-                  >
-                    <option value="AS">أسفلت (AS)</option>
-                    <option value="NG">ترابي (NG)</option>
-                    <option value="T">بلاط (T)</option>
-                    <option value="NONE">بدون</option>
-                  </select>
-                </div>
-              )}
-
-              {/* Stroke Width */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  سماكة الخط ({selectedElement.strokeWidth}px)
-                </label>
-                <input
-                  type="range"
-                  min="1"
-                  max="8"
-                  step="0.5"
-                  value={selectedElement.strokeWidth}
-                  onChange={(e) => {
-                    const w = parseFloat(e.target.value);
-                    const updated = elements.map((item) =>
-                      item.id === selectedElement.id
-                        ? { ...item, strokeWidth: w }
-                        : item
-                    );
-                    setElements(updated);
-                    handleElementsChange(updated);
-                  }}
-                  className="w-full accent-blue-600"
-                />
-              </div>
-
-              {/* Stroke Color */}
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  اللون
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    value={selectedElement.strokeColor}
-                    onChange={(e) => {
-                      const c = e.target.value;
-                      const updated = elements.map((item) =>
-                        item.id === selectedElement.id
-                          ? { ...item, strokeColor: c }
-                          : item
-                      );
-                      setElements(updated);
-                      handleElementsChange(updated);
-                    }}
-                    className="w-8 h-8 rounded border border-slate-300 cursor-pointer"
-                  />
-                  <span className="font-mono text-slate-600 text-xs">
-                    {selectedElement.strokeColor}
-                  </span>
-                </div>
-              </div>
-
-              {/* Delete button */}
-              <div className="pt-4 border-t border-slate-200">
-                <button
-                  onClick={handleDeleteSelected}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 font-bold text-xs transition-colors border border-rose-200"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  <span>حذف العنصر</span>
-                </button>
-              </div>
-            </div>
-          </aside>
-        )}
       </div>
 
       {/* Modals */}
@@ -901,7 +511,31 @@ export default function App() {
         canvasContainerId="printable-survey-sheet"
       />
 
-      {/* 5. Reference Image Comparison Modal */}
+      {/* 5. Selected Element Properties Floating Modal (Opens ONLY on Double-Click) */}
+      <ElementPropertiesModal
+        isOpen={!!inspectedElementId}
+        onClose={() => setInspectedElementId(null)}
+        element={elements.find((el) => el.id === inspectedElementId) || null}
+        elements={elements}
+        onElementsChange={handleElementsChange}
+        onResizeLine={handleResizeLine}
+        onDeleteElement={(id) => {
+          const updated = elements.filter((el) => el.id !== id);
+          setElements(updated);
+          handleElementsChange(updated);
+          if (selectedElementId === id) setSelectedElementId(null);
+          setInspectedElementId(null);
+        }}
+        onAutoCalculateLengths={handleAutoCalculateLengths}
+        inspectorAnchor={inspectorAnchor}
+        setInspectorAnchor={setInspectorAnchor}
+        moveConnectedSymbols={moveConnectedSymbols}
+        setMoveConnectedSymbols={setMoveConnectedSymbols}
+        autoSyncWorkOrder={autoSyncWorkOrder}
+        setAutoSyncWorkOrder={setAutoSyncWorkOrder}
+      />
+
+      {/* 6. Reference Image Comparison Modal */}
       {showReferenceModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 font-['Cairo',sans-serif]">
           <div className="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden">
